@@ -1,0 +1,34 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /temas/{temaId} {
+      // Cualquier usuario autenticado de forma anónima puede ver la lista.
+      allow read: if request.auth != null;
+
+      // Solo permite crear registros con los campos esperados.
+      // No se permite editar ni borrar desde la página pública.
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly([
+          'nombre',
+          'tema',
+          'temaNormalizado',
+          'uid',
+          'creadoEn'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.nombre is string
+        && request.resource.data.nombre.size() >= 2
+        && request.resource.data.nombre.size() <= 60
+        && request.resource.data.tema is string
+        && request.resource.data.tema.size() >= 3
+        && request.resource.data.tema.size() <= 100
+        && request.resource.data.temaNormalizado is string
+        && request.resource.data.temaNormalizado.size() >= 3
+        && request.resource.data.temaNormalizado.size() <= 100
+        && request.resource.data.creadoEn == request.time;
+
+      allow update, delete: if false;
+    }
+  }
+}
