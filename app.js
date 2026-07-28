@@ -2,6 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.16.0/fireba
 import {
   getFirestore,
   collection,
+  deleteDoc,
   doc,
   onSnapshot,
   orderBy,
@@ -15,7 +16,6 @@ import {
   signInAnonymously
 } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-auth.js";
 
-// Proyecto Firebase: registro-de-temas-acc8c
 const firebaseConfig = {
   apiKey: "AIzaSyCgdXvaE7J87wOUiD09tIXMtkS06VxntiM",
   authDomain: "registro-de-temas-acc8c.firebaseapp.com",
@@ -31,7 +31,6 @@ const db = getFirestore(app);
 const auth = getAuth(app);
 
 const topicForm = document.getElementById("topicForm");
-const formTitle = document.getElementById("form-title");
 const nameInput = document.getElementById("name");
 const topicInput = document.getElementById("topic");
 const submitBtn = document.getElementById("submitBtn");
@@ -41,11 +40,12 @@ const topicCount = document.getElementById("topicCount");
 const emptyState = document.getElementById("emptyState");
 const message = document.getElementById("message");
 const connectionStatus = document.getElementById("connectionStatus");
+const formTitle = document.getElementById("form-title");
 
 let currentUser = null;
 let listeningStarted = false;
-let editingTopicId = null;
-let ownedTopicIds = new Set();
+let editingDocId = null;
+let latestDocs = [];
 
 function normalizeTopic(value) {
   return value
@@ -69,10 +69,7 @@ async function sha256(text) {
 function getInitials(name) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "?";
-  return parts
-    .slice(0, 2)
-    .map((part) => part[0].toUpperCase())
-    .join("");
+  return parts.slice(0, 2).map((part) => part[0].toUpperCase()).join("");
 }
 
 function setStatus(text, type) {
@@ -90,86 +87,64 @@ function clearMessage() {
   message.className = "message";
 }
 
-function resetEditMode({ clearForm = true } = {}) {
-  editingTopicId = null;
+function getMyTopic() {
+  if (!currentUser) return null;
+  return latestDocs.find(({ data }) => data.uid === currentUser.uid) || null;
+}
+
+function resetFormMode() {
+  editingDocId = null;
+  topicForm.reset();
   formTitle.textContent = "Registrar mi tema";
   submitBtn.textContent = "Registrar tema";
   cancelEditBtn.classList.add("hidden");
-
-  if (clearForm) {
-    topicForm.reset();
-  }
+  clearMessage();
 }
 
-function beginEdit(id, data) {
-  if (!currentUser || data.uid !== currentUser.uid) {
-    showMessage("Solo puedes editar el tema que registraste tú.", "error");
-    return;
-  }
-
-  editingTopicId = id;
+function startEdit(id, data) {
+  editingDocId = id;
   nameInput.value = data.nombre || "";
   topicInput.value = data.tema || "";
   formTitle.textContent = "Editar mi tema";
   submitBtn.textContent = "Guardar cambios";
   cancelEditBtn.classList.remove("hidden");
   clearMessage();
-
-  document.querySelector(".form-panel")?.scrollIntoView({
-    behavior: "smooth",
-    block: "start"
-  });
-
-  topicInput.focus({ preventScroll: true });
+  topicForm.scrollIntoView({ behavior: "smooth", block: "center" });
+  nameInput.focus();
 }
 
-async function deleteOwnTopic(id) {
-  if (!currentUser) {
-    showMessage("No hay una sesión activa con Firebase.", "error");
-    return;
-  }
+async function removeOwnTopic(id, data) {
+  if (!currentUser || data.uid !== currentUser.uid) return;
 
-  const confirmed = window.confirm("¿Seguro que quieres eliminar tu tema? Esta acción no se puede deshacer.");
+  const confirmed = window.confirm(`¿Seguro que quieres eliminar tu tema “${data.tema}”?`);
   if (!confirmed) return;
 
-  const topicRef = doc(db, "temas", id);
-
   try {
-    await runTransaction(db, async (transaction) => {
-      const snapshot = await transaction.get(topicRef);
-
-      if (!snapshot.exists()) {
-        throw new Error("TOPIC_NOT_FOUND");
-      }
-
-      if (snapshot.data().uid !== currentUser.uid) {
-        throw new Error("NOT_OWNER");
-      }
-
-      transaction.delete(topicRef);
-    });
-
-    if (editingTopicId === id) {
-      resetEditMode();
-    }
-
+    await deleteDoc(doc(db, "temas", id));
+    if (editingDocId === id) resetFormMode();
     showMessage("Tu tema fue eliminado correctamente.", "success");
   } catch (error) {
     console.error(error);
-
-    if (error.message === "NOT_OWNER" || error.code === "permission-denied") {
-      showMessage("Solo puedes eliminar el tema que registraste tú.", "error");
-    } else if (error.message === "TOPIC_NOT_FOUND") {
-      showMessage("Ese tema ya no existe.", "error");
+    if (error.code === "permission-denied") {
+      showMessage("Firebase no permitió eliminar el tema. Publica las reglas actualizadas.", "error");
     } else {
-      showMessage("No se pudo eliminar el tema. Inténtalo nuevamente.", "error");
+      showMessage("No se pudo eliminar el tema. Inténtalo de nuevo.", "error");
     }
   }
+}
+
+function makeActionButton(text, className, handler) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `topic-action-button ${className}`;
+  button.textContent = text;
+  button.addEventListener("click", handler);
+  return button;
 }
 
 function renderTopics(snapshot) {
   topicsList.replaceChildren();
-  ownedTopicIds = new Set();
+  latestDocs = [];
 
   const total = snapshot.size;
   topicCount.textContent = `${total} ${total === 1 ? "registrado" : "registrados"}`;
@@ -177,14 +152,10 @@ function renderTopics(snapshot) {
 
   snapshot.forEach((item) => {
     const data = item.data();
-    const isOwner = Boolean(currentUser && data.uid === currentUser.uid);
-
-    if (isOwner) {
-      ownedTopicIds.add(item.id);
-    }
+    latestDocs.push({ id: item.id, data });
 
     const card = document.createElement("article");
-    card.className = `topic-card${isOwner ? " topic-card-own" : ""}`;
+    card.className = "topic-card";
 
     const avatar = document.createElement("div");
     avatar.className = "avatar";
@@ -201,11 +172,13 @@ function renderTopics(snapshot) {
     name.textContent = data.nombre || "Sin nombre";
     nameRow.append(name);
 
-    if (isOwner) {
+    const isMine = Boolean(currentUser && data.uid === currentUser.uid);
+    if (isMine) {
       const badge = document.createElement("span");
-      badge.className = "owner-badge";
+      badge.className = "mine-badge";
       badge.textContent = "Tu tema";
       nameRow.append(badge);
+      card.classList.add("topic-card-mine");
     }
 
     const topic = document.createElement("p");
@@ -215,22 +188,12 @@ function renderTopics(snapshot) {
     content.append(nameRow, topic);
     card.append(avatar, content);
 
-    // Los botones solo se crean en el tema del usuario autenticado actual.
-    if (isOwner) {
+    if (isMine) {
       const actions = document.createElement("div");
       actions.className = "topic-actions";
 
-      const editButton = document.createElement("button");
-      editButton.type = "button";
-      editButton.className = "action-button action-edit";
-      editButton.textContent = "Editar";
-      editButton.addEventListener("click", () => beginEdit(item.id, data));
-
-      const deleteButton = document.createElement("button");
-      deleteButton.type = "button";
-      deleteButton.className = "action-button action-delete";
-      deleteButton.textContent = "Eliminar";
-      deleteButton.addEventListener("click", () => deleteOwnTopic(item.id));
+      const editButton = makeActionButton("Editar", "edit-button", () => startEdit(item.id, data));
+      const deleteButton = makeActionButton("Eliminar", "delete-button", () => removeOwnTopic(item.id, data));
 
       actions.append(editButton, deleteButton);
       card.append(actions);
@@ -244,10 +207,7 @@ function startRealtimeList() {
   if (listeningStarted) return;
   listeningStarted = true;
 
-  const topicsQuery = query(
-    collection(db, "temas"),
-    orderBy("creadoEn", "desc")
-  );
+  const topicsQuery = query(collection(db, "temas"), orderBy("creadoEn", "desc"));
 
   onSnapshot(
     topicsQuery,
@@ -258,7 +218,7 @@ function startRealtimeList() {
     (error) => {
       console.error(error);
       setStatus("Error", "error");
-      showMessage("No se pudo cargar la lista. Revisa la configuración y las reglas de Firestore.", "error");
+      showMessage("No se pudo cargar la lista. Revisa las reglas de Firestore.", "error");
     }
   );
 }
@@ -283,6 +243,8 @@ async function ensureAnonymousSession() {
   });
 }
 
+cancelEditBtn.addEventListener("click", resetFormMode);
+
 topicForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearMessage();
@@ -304,76 +266,29 @@ topicForm.addEventListener("submit", async (event) => {
   }
 
   if (!currentUser) {
-    showMessage("Aún no hay conexión con Firebase. Recarga la página e inténtalo de nuevo.", "error");
+    showMessage("Aún no hay conexión con Firebase. Recarga la página.", "error");
     return;
   }
 
-  // En el uso normal de la página, cada sesión anónima registra un solo tema.
-  if (!editingTopicId && ownedTopicIds.size > 0) {
-    showMessage("Ya tienes un tema registrado. Usa el botón Editar en tu tema para cambiarlo.", "error");
-    return;
+  if (!editingDocId) {
+    const myTopic = getMyTopic();
+    if (myTopic) {
+      showMessage("Ya registraste un tema. Usa el botón Editar de tu registro.", "error");
+      return;
+    }
   }
 
   submitBtn.disabled = true;
-  cancelEditBtn.disabled = true;
-  submitBtn.textContent = editingTopicId ? "Guardando…" : "Registrando…";
+  submitBtn.textContent = editingDocId ? "Guardando…" : "Registrando…";
 
   try {
     const newTopicId = await sha256(temaNormalizado);
     const newTopicRef = doc(db, "temas", newTopicId);
 
-    if (editingTopicId) {
-      const oldTopicId = editingTopicId;
-      const oldTopicRef = doc(db, "temas", oldTopicId);
-
-      await runTransaction(db, async (transaction) => {
-        const oldSnapshot = await transaction.get(oldTopicRef);
-
-        if (!oldSnapshot.exists()) {
-          throw new Error("TOPIC_NOT_FOUND");
-        }
-
-        const oldData = oldSnapshot.data();
-        if (oldData.uid !== currentUser.uid) {
-          throw new Error("NOT_OWNER");
-        }
-
-        if (newTopicId === oldTopicId) {
-          // Mismo tema normalizado: se actualizan nombre y forma de escribir el tema.
-          transaction.update(oldTopicRef, {
-            nombre,
-            tema,
-            temaNormalizado
-          });
-          return;
-        }
-
-        // Si cambió el tema, se reserva primero el nuevo ID para evitar duplicados.
-        const newSnapshot = await transaction.get(newTopicRef);
-        if (newSnapshot.exists()) {
-          throw new Error("TOPIC_TAKEN");
-        }
-
-        transaction.set(newTopicRef, {
-          nombre,
-          tema,
-          temaNormalizado,
-          uid: currentUser.uid,
-          creadoEn: serverTimestamp()
-        });
-
-        transaction.delete(oldTopicRef);
-      });
-
-      resetEditMode();
-      showMessage("Tu tema fue actualizado correctamente.", "success");
-    } else {
+    if (!editingDocId) {
       await runTransaction(db, async (transaction) => {
         const existing = await transaction.get(newTopicRef);
-
-        if (existing.exists()) {
-          throw new Error("TOPIC_TAKEN");
-        }
+        if (existing.exists()) throw new Error("TOPIC_TAKEN");
 
         transaction.set(newTopicRef, {
           nombre,
@@ -386,30 +301,58 @@ topicForm.addEventListener("submit", async (event) => {
 
       topicForm.reset();
       showMessage("Tema registrado correctamente.", "success");
+      return;
     }
+
+    const oldTopicRef = doc(db, "temas", editingDocId);
+
+    await runTransaction(db, async (transaction) => {
+      const oldSnapshot = await transaction.get(oldTopicRef);
+      if (!oldSnapshot.exists()) throw new Error("TOPIC_NOT_FOUND");
+      if (oldSnapshot.data().uid !== currentUser.uid) throw new Error("NOT_OWNER");
+
+      if (newTopicId === editingDocId) {
+        transaction.update(oldTopicRef, {
+          nombre,
+          tema,
+          temaNormalizado,
+          uid: currentUser.uid,
+          creadoEn: oldSnapshot.data().creadoEn
+        });
+        return;
+      }
+
+      const newSnapshot = await transaction.get(newTopicRef);
+      if (newSnapshot.exists()) throw new Error("TOPIC_TAKEN");
+
+      transaction.delete(oldTopicRef);
+      transaction.set(newTopicRef, {
+        nombre,
+        tema,
+        temaNormalizado,
+        uid: currentUser.uid,
+        creadoEn: serverTimestamp()
+      });
+    });
+
+    resetFormMode();
+    showMessage("Cambios guardados correctamente.", "success");
   } catch (error) {
     console.error(error);
 
     if (error.message === "TOPIC_TAKEN") {
       showMessage("Ese tema ya fue escogido. Elige uno diferente.", "error");
-    } else if (error.message === "NOT_OWNER" || error.code === "permission-denied") {
-      showMessage("Firebase rechazó el cambio. Solo puedes modificar tu propio tema.", "error");
-    } else if (error.message === "TOPIC_NOT_FOUND") {
-      resetEditMode();
-      showMessage("El tema que intentabas editar ya no existe.", "error");
+    } else if (error.message === "NOT_OWNER") {
+      showMessage("No puedes editar el tema de otra persona.", "error");
+    } else if (error.code === "permission-denied") {
+      showMessage("Firebase rechazó el cambio. Publica las reglas nuevas de Firestore.", "error");
     } else {
-      showMessage("No se pudo guardar el tema. Revisa tu conexión e inténtalo otra vez.", "error");
+      showMessage("No se pudo guardar. Revisa tu conexión e inténtalo otra vez.", "error");
     }
   } finally {
     submitBtn.disabled = false;
-    cancelEditBtn.disabled = false;
-    submitBtn.textContent = editingTopicId ? "Guardar cambios" : "Registrar tema";
+    submitBtn.textContent = editingDocId ? "Guardar cambios" : "Registrar tema";
   }
-});
-
-cancelEditBtn.addEventListener("click", () => {
-  resetEditMode();
-  clearMessage();
 });
 
 (async function init() {
@@ -420,7 +363,7 @@ cancelEditBtn.addEventListener("click", () => {
   } catch (error) {
     console.error(error);
     setStatus("Sin conexión", "error");
-    showMessage("No se pudo iniciar Firebase. Verifica firebaseConfig y activa Authentication > Anónimo.", "error");
+    showMessage("No se pudo iniciar Firebase. Verifica Authentication > Anónimo.", "error");
     submitBtn.disabled = true;
   }
 })();

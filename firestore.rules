@@ -3,11 +3,8 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /temas/{temaId} {
-
-      // Todos los usuarios autenticados anónimamente pueden ver la lista.
       allow read: if request.auth != null;
 
-      // Cada usuario solo puede crear registros asociados a su propio UID.
       allow create: if request.auth != null
         && request.resource.data.keys().hasOnly([
           'nombre',
@@ -28,16 +25,11 @@ service cloud.firestore {
         && request.resource.data.temaNormalizado.size() <= 100
         && request.resource.data.creadoEn == request.time;
 
-      // Solo el dueño puede actualizar su documento.
-      // El UID y la fecha original no se pueden cambiar.
-      // El tema normalizado tampoco cambia dentro del mismo documento;
-      // cuando el usuario elige otro tema, la app crea el nuevo documento
-      // y elimina el anterior dentro de una transacción.
+      // Solo el dueño puede editar. UID y fecha original no pueden cambiar.
       allow update: if request.auth != null
         && resource.data.uid == request.auth.uid
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.creadoEn == resource.data.creadoEn
-        && request.resource.data.temaNormalizado == resource.data.temaNormalizado
         && request.resource.data.keys().hasOnly([
           'nombre',
           'tema',
@@ -50,9 +42,12 @@ service cloud.firestore {
         && request.resource.data.nombre.size() <= 60
         && request.resource.data.tema is string
         && request.resource.data.tema.size() >= 3
-        && request.resource.data.tema.size() <= 100;
+        && request.resource.data.tema.size() <= 100
+        && request.resource.data.temaNormalizado is string
+        && request.resource.data.temaNormalizado.size() >= 3
+        && request.resource.data.temaNormalizado.size() <= 100;
 
-      // Solo el UID que creó el tema puede eliminarlo.
+      // Solo el dueño puede eliminar su registro.
       allow delete: if request.auth != null
         && resource.data.uid == request.auth.uid;
     }
