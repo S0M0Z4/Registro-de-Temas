@@ -324,3 +324,105 @@ button:disabled {
     margin-top: 14px;
   }
 }
+
+/* Edición y eliminación del tema propio */
+.form-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 9px;
+  margin-top: 8px;
+}
+
+.form-actions button {
+  margin-top: 0;
+}
+
+.secondary-button {
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--text);
+}
+
+.secondary-button:hover {
+  background: #eef0f4;
+}
+
+.topic-card-own {
+  border-color: #cbd5e1;
+  background: #fff;
+}
+
+.topic-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 3px;
+}
+
+.topic-name-row .topic-name {
+  margin: 0;
+}
+
+.owner-badge {
+  display: inline-flex;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #e8eef7;
+  color: #334155;
+  font-size: 0.68rem;
+  font-weight: 850;
+}
+
+.topic-actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.action-button {
+  min-height: 40px;
+  margin-top: 0;
+  border-radius: 11px;
+  font-size: 0.8rem;
+}
+
+.action-edit {
+  background: var(--text);
+}
+
+.action-delete {
+  border: 1px solid #fecaca;
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.action-delete:hover {
+  background: #fee2e2;
+}
+
+@media (min-width: 560px) {
+  .form-actions {
+    grid-template-columns: 1fr auto;
+  }
+
+  .secondary-button {
+    padding-inline: 20px;
+  }
+
+  .topic-card {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+
+  .topic-actions {
+    grid-column: auto;
+    grid-template-columns: auto auto;
+    padding-top: 0;
+  }
+
+  .action-button {
+    padding-inline: 13px;
+  }
+}

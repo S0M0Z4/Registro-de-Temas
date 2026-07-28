@@ -68,3 +68,11 @@ El ID del documento se calcula a partir del tema normalizado para impedir que do
 ## Nota
 
 La página usa Firebase JavaScript SDK mediante módulos del navegador para que no tengas que instalar npm ni compilar nada antes de publicarla en GitHub Pages.
+
+## Editar y eliminar el tema propio
+
+La app identifica al dueño de cada registro mediante el `uid` de Firebase Authentication anónimo.
+Solo el usuario cuyo `uid` coincide con el del documento ve los botones **Editar** y **Eliminar**.
+Las reglas de Firestore también impiden modificar o borrar registros de otros usuarios.
+
+Importante: una sesión anónima identifica al navegador/dispositivo. Si se borran los datos del navegador o se abre la página desde otro dispositivo, Firebase crea otro UID y ese dispositivo no será reconocido como dueño del registro anterior.

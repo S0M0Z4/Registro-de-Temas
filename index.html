@@ -45,8 +45,11 @@
           required
         />
 
-        <button id="submitBtn" type="submit">Registrar tema</button>
-        <p class="helper">Los temas repetidos serán rechazados automáticamente.</p>
+        <div class="form-actions">
+          <button id="submitBtn" type="submit">Registrar tema</button>
+          <button id="cancelEditBtn" class="secondary-button hidden" type="button">Cancelar edición</button>
+        </div>
+        <p class="helper">Los temas repetidos serán rechazados automáticamente. Solo tú podrás editar o eliminar el que registres desde este dispositivo.</p>
         <div id="message" class="message" role="status" aria-live="polite"></div>
       </form>
     </section>
